@@ -50,6 +50,13 @@ bun run --cwd apps/api prisma:migrate:dev
 bun run --cwd apps/api prisma:seed
 ```
 
+`prisma:seed` é o comando explícito de desenvolvimento. Ele não entra na suíte de testes. A execução é idempotente: cria ou atualiza a **Loja Demo MyroPhone** (`loja-demo-myrophone`), com catálogo e estoque, e mantém as outras empresas.
+
+- Dono: `dono@loja-demo.myrophone.test` / `loja1234`
+- Leitor (`products.read` e `inventory.read`): `leitor@loja-demo.myrophone.test` / `leitura123`
+
+Com `SEED_OWNER_EMAIL` e `SEED_OWNER_PASSWORD`, a mesma seed também garante o tenant opcional do ambiente.
+
 ## MinIO (arquivos)
 
 ```bash

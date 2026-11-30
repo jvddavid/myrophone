@@ -1,4 +1,4 @@
-import { Building2, LayoutDashboard, Users } from 'lucide-react';
+import { Building2, LayoutDashboard, Package, Smartphone, Users } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import {
   Sidebar,
@@ -58,6 +58,26 @@ export function AppSidebar({
                   <Link to="/">
                     <LayoutDashboard />
                     <span>Painel</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ) : null}
+            {destinations.includes('catalog') ? (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Catálogo">
+                  <Link to="/catalogo">
+                    <Smartphone />
+                    <span>Catálogo</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ) : null}
+            {destinations.includes('inventory') ? (
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Estoque">
+                  <Link to="/estoque">
+                    <Package />
+                    <span>Estoque</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

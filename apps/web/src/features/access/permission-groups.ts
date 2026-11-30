@@ -9,6 +9,8 @@ const groupOrder = [
   'Empresa',
   'Pessoas',
   'Departamentos',
+  'Catálogo',
+  'Estoque',
   'Permissões',
   'Auditoria',
   'Telas',

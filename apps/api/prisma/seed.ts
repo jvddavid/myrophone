@@ -4,6 +4,7 @@ import { normalizeTenantId } from '@myrophone/shared';
 import type { PrismaDb } from '../src/modules/auth/db-types';
 import { hashPassword } from '../src/modules/auth/password';
 import { ensureTenantRbac } from '../src/modules/auth/tenant-bootstrap';
+import { seedDemoStore } from './demo-store';
 
 type PrismaClientConstructor = new (options?: {
   adapter?: unknown;
@@ -101,59 +102,57 @@ async function createPrismaClient(): Promise<PrismaDb> {
   return new prismaModuleUnknown.PrismaClient({ adapter });
 }
 
-async function main(): Promise<void> {
-  const prisma = await createPrismaClient();
-
-  const tenantName = Bun.env.SEED_TENANT_NAME ?? 'MyroPhone Demo Tenant';
-  const tenantSlug = normalizeTenantSlug(
-    Bun.env.SEED_TENANT_SLUG ?? tenantName,
-  );
-
+async function seedOptionalEnvTenant(prisma: PrismaDb): Promise<void> {
+  const configuredName = Bun.env.SEED_TENANT_NAME;
+  const configuredSlug = Bun.env.SEED_TENANT_SLUG;
   const ownerEmail = Bun.env.SEED_OWNER_EMAIL;
   const ownerPassword = Bun.env.SEED_OWNER_PASSWORD;
+
+  if (!configuredName && !configuredSlug && !ownerEmail && !ownerPassword) {
+    return;
+  }
+
+  const tenantName = configuredName ?? 'MyroPhone Demo Tenant';
+  const tenantSlug = normalizeTenantSlug(configuredSlug ?? tenantName);
   const ownerName = Bun.env.SEED_OWNER_NAME ?? 'Owner';
+  const tenant = (await prisma.tenant.upsert({
+    where: {
+      slug: tenantSlug,
+    },
+    update: {
+      name: tenantName,
+    },
+    create: {
+      name: tenantName,
+      slug: tenantSlug,
+    },
+  })) as { id: string; slug: string };
 
-  try {
-    const tenant = (await prisma.tenant.upsert({
-      where: {
-        slug: tenantSlug,
-      },
-      update: {
-        name: tenantName,
-      },
-      create: {
-        name: tenantName,
-        slug: tenantSlug,
-      },
-    })) as { id: string; slug: string };
+  const roleIds = await ensureTenantRbac(prisma, tenant.id);
 
-    const roleIds = await ensureTenantRbac(prisma, tenant.id);
-
-    const defaultTeam = (await prisma.team.upsert({
-      where: {
-        tenantId_slug: {
-          tenantId: tenant.id,
-          slug: 'geral',
-        },
-      },
-      update: {
-        isActive: true,
-      },
-      create: {
+  const defaultTeam = (await prisma.team.upsert({
+    where: {
+      tenantId_slug: {
         tenantId: tenant.id,
         slug: 'geral',
-        name: 'Geral',
-        isActive: true,
       },
-    })) as { id: string; slug: string };
+    },
+    update: {
+      isActive: true,
+    },
+    create: {
+      tenantId: tenant.id,
+      slug: 'geral',
+      name: 'Geral',
+      isActive: true,
+    },
+  })) as { id: string; slug: string };
 
-    if (!ownerEmail || !ownerPassword) {
-      console.log(
-        '[seed] Tenant RBAC initialized. Define SEED_OWNER_EMAIL and SEED_OWNER_PASSWORD to create default owner user.',
-      );
-      return;
-    }
-
+  if (!ownerEmail || !ownerPassword) {
+    console.log(
+      '[seed] Tenant RBAC initialized. Define SEED_OWNER_EMAIL and SEED_OWNER_PASSWORD to create default owner user.',
+    );
+  } else {
     const owner = (await prisma.user.upsert({
       where: {
         email: ownerEmail.trim().toLowerCase(),
@@ -209,6 +208,24 @@ async function main(): Promise<void> {
 
     console.log(
       `[seed] Tenant '${tenant.slug}', team '${defaultTeam.slug}' and owner '${owner.email}' ready.`,
+    );
+  }
+}
+
+async function main(): Promise<void> {
+  const prisma = await createPrismaClient();
+
+  try {
+    await seedOptionalEnvTenant(prisma);
+    const demo = await seedDemoStore(prisma);
+
+    console.log(
+      `[seed] Loja demo '${demo.tenantName}' (${demo.tenantSlug}) pronta.`,
+    );
+    console.log(`[seed] Dono: ${demo.ownerEmail} / ${demo.ownerPassword}`);
+    console.log(`[seed] Leitor: ${demo.readerEmail} / ${demo.readerPassword}`);
+    console.log(
+      `[seed] Produtos: ${demo.products} (${demo.inactiveProducts} inativos). Em estoque: ${demo.unitsInStock}. Vendidos: ${demo.unitsSold}. Lotes: ${demo.lots} (${demo.partialLots} parciais).`,
     );
   } finally {
     if (typeof prisma.$disconnect === 'function') {

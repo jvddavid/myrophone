@@ -170,6 +170,10 @@ export interface PrismaDb {
   teamMembership: SimpleDbDelegate;
   storedFile: SimpleDbDelegate;
   emailVerification: SimpleDbDelegate;
+  product: SimpleDbDelegate;
+  stockReceipt: SimpleDbDelegate;
+  stockUnit: SimpleDbDelegate;
+  stockLot: SimpleDbDelegate;
   $transaction<T>(fn: (transaction: PrismaDb) => Promise<T>): Promise<T>;
   $disconnect?(): Promise<void>;
 }

@@ -15,9 +15,13 @@ describe('access navigation', () => {
 
     expect(sidebar).toContain('to="/acessos"');
     expect(sidebar).toContain('to="/departamentos"');
+    expect(sidebar).toContain('to="/catalogo"');
+    expect(sidebar).toContain('to="/estoque"');
     expect(sidebar).toContain("destinations.includes('panel')");
     expect(sidebar).toContain("destinations.includes('access')");
     expect(sidebar).toContain("destinations.includes('departments')");
+    expect(sidebar).toContain("destinations.includes('catalog')");
+    expect(sidebar).toContain("destinations.includes('inventory')");
     expect(layout).toContain('sidebarDestinations');
     expect(layout).not.toContain("auth.role === 'OWNER'");
   });

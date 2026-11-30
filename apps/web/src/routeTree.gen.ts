@@ -10,16 +10,23 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
+import { Route as AtivarRouteImport } from './routes/ativar'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
-import { Route as AtivarRouteImport } from './routes/ativar'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedCatalogoRouteImport } from './routes/_authenticated/catalogo'
 import { Route as AuthenticatedDepartamentosRouteImport } from './routes/_authenticated/departamentos'
+import { Route as AuthenticatedEstoqueRouteImport } from './routes/_authenticated/estoque'
 import { Route as AuthenticatedPerfilRouteImport } from './routes/_authenticated/perfil'
 import { Route as AuthenticatedAcessosIndexRouteImport } from './routes/_authenticated/acessos/index'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AtivarRoute = AtivarRouteImport.update({
+  id: '/ativar',
+  path: '/ativar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -32,14 +39,14 @@ const RegisterRoute = RegisterRouteImport.update({
   path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AtivarRoute = AtivarRouteImport.update({
-  id: '/ativar',
-  path: '/ativar',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedCatalogoRoute = AuthenticatedCatalogoRouteImport.update({
+  id: '/catalogo',
+  path: '/catalogo',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedDepartamentosRoute =
@@ -48,6 +55,11 @@ const AuthenticatedDepartamentosRoute =
     path: '/departamentos',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedEstoqueRoute = AuthenticatedEstoqueRouteImport.update({
+  id: '/estoque',
+  path: '/estoque',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedPerfilRoute = AuthenticatedPerfilRouteImport.update({
   id: '/perfil',
   path: '/perfil',
@@ -62,18 +74,22 @@ const AuthenticatedAcessosIndexRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
+  '/ativar': typeof AtivarRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
-  '/ativar': typeof AtivarRoute
+  '/catalogo': typeof AuthenticatedCatalogoRoute
   '/departamentos': typeof AuthenticatedDepartamentosRoute
+  '/estoque': typeof AuthenticatedEstoqueRoute
   '/perfil': typeof AuthenticatedPerfilRoute
   '/acessos/': typeof AuthenticatedAcessosIndexRoute
 }
 export interface FileRoutesByTo {
+  '/ativar': typeof AtivarRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
-  '/ativar': typeof AtivarRoute
+  '/catalogo': typeof AuthenticatedCatalogoRoute
   '/departamentos': typeof AuthenticatedDepartamentosRoute
+  '/estoque': typeof AuthenticatedEstoqueRoute
   '/perfil': typeof AuthenticatedPerfilRoute
   '/': typeof AuthenticatedIndexRoute
   '/acessos': typeof AuthenticatedAcessosIndexRoute
@@ -81,10 +97,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteWithChildren
+  '/ativar': typeof AtivarRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
-  '/ativar': typeof AtivarRoute
+  '/_authenticated/catalogo': typeof AuthenticatedCatalogoRoute
   '/_authenticated/departamentos': typeof AuthenticatedDepartamentosRoute
+  '/_authenticated/estoque': typeof AuthenticatedEstoqueRoute
   '/_authenticated/perfil': typeof AuthenticatedPerfilRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/acessos/': typeof AuthenticatedAcessosIndexRoute
@@ -93,28 +111,34 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ativar'
     | '/login'
     | '/register'
-    | '/ativar'
+    | '/catalogo'
     | '/departamentos'
+    | '/estoque'
     | '/perfil'
     | '/acessos/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/ativar'
     | '/login'
     | '/register'
-    | '/ativar'
+    | '/catalogo'
     | '/departamentos'
+    | '/estoque'
     | '/perfil'
     | '/'
     | '/acessos'
   id:
     | '__root__'
     | '/_authenticated'
+    | '/ativar'
     | '/login'
     | '/register'
-    | '/ativar'
+    | '/_authenticated/catalogo'
     | '/_authenticated/departamentos'
+    | '/_authenticated/estoque'
     | '/_authenticated/perfil'
     | '/_authenticated/'
     | '/_authenticated/acessos/'
@@ -122,9 +146,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
+  AtivarRoute: typeof AtivarRoute
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
-  AtivarRoute: typeof AtivarRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -134,6 +158,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ativar': {
+      id: '/ativar'
+      path: '/ativar'
+      fullPath: '/ativar'
+      preLoaderRoute: typeof AtivarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -150,13 +181,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/ativar': {
-      id: '/ativar'
-      path: '/ativar'
-      fullPath: '/ativar'
-      preLoaderRoute: typeof AtivarRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/_authenticated/': {
       id: '/_authenticated/'
       path: '/'
@@ -164,11 +188,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/catalogo': {
+      id: '/_authenticated/catalogo'
+      path: '/catalogo'
+      fullPath: '/catalogo'
+      preLoaderRoute: typeof AuthenticatedCatalogoRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/departamentos': {
       id: '/_authenticated/departamentos'
       path: '/departamentos'
       fullPath: '/departamentos'
       preLoaderRoute: typeof AuthenticatedDepartamentosRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/estoque': {
+      id: '/_authenticated/estoque'
+      path: '/estoque'
+      fullPath: '/estoque'
+      preLoaderRoute: typeof AuthenticatedEstoqueRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/perfil': {
@@ -189,14 +227,18 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedCatalogoRoute: typeof AuthenticatedCatalogoRoute
   AuthenticatedDepartamentosRoute: typeof AuthenticatedDepartamentosRoute
+  AuthenticatedEstoqueRoute: typeof AuthenticatedEstoqueRoute
   AuthenticatedPerfilRoute: typeof AuthenticatedPerfilRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAcessosIndexRoute: typeof AuthenticatedAcessosIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedCatalogoRoute: AuthenticatedCatalogoRoute,
   AuthenticatedDepartamentosRoute: AuthenticatedDepartamentosRoute,
+  AuthenticatedEstoqueRoute: AuthenticatedEstoqueRoute,
   AuthenticatedPerfilRoute: AuthenticatedPerfilRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAcessosIndexRoute: AuthenticatedAcessosIndexRoute,
@@ -208,9 +250,9 @@ const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
+  AtivarRoute: AtivarRoute,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
-  AtivarRoute: AtivarRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

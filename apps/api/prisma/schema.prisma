@@ -34,6 +34,10 @@ model Tenant {
   sessions    Session[]
   actionLogs  ActionLog[]
   storedFiles StoredFile[]
+  products    Product[]
+  stockReceipts StockReceipt[]
+  stockUnits  StockUnit[]
+  stockLots   StockLot[]
 }
 
 model User {
@@ -270,4 +274,111 @@ model StoredFile {
   @@unique([bucket, objectKey])
   @@index([tenantId])
   @@index([uploadedByUserId])
+}
+
+enum ProductType {
+  PHONE
+  ACCESSORY
+  PART
+  OTHER
+  SUBSCRIPTION
+}
+
+enum PhonePlatform {
+  ANDROID
+  IPHONE
+}
+
+enum BillingInterval {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum StockUnitStatus {
+  IN_STOCK
+  SOLD
+}
+
+/// What the store sells. salePriceCents is the unit price, or the period price of a subscription.
+/// A subscription keeps billingInterval and never enters stock.
+model Product {
+  id              String           @id @default(cuid())
+  tenantId        String
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  type            ProductType
+  platform        PhonePlatform?
+  billingInterval BillingInterval?
+  brand           String
+  name            String
+  configuration   String
+  salePriceCents  Int
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  receipts        StockReceipt[]
+  stockUnits      StockUnit[]
+  stockLots       StockLot[]
+
+  @@index([tenantId, isActive])
+  @@index([tenantId, type])
+}
+
+/// One inbound event. Cost lives on the units or the quantity lot, never on the product.
+model StockReceipt {
+  id         String      @id @default(cuid())
+  tenantId   String
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  receivedAt DateTime
+  createdAt  DateTime    @default(now())
+  units      StockUnit[]
+  lot        StockLot?
+
+  @@index([tenantId, receivedAt])
+  @@index([productId])
+}
+
+/// One physical phone. IMEI is unique inside the company, including after a future sale.
+model StockUnit {
+  id            String          @id @default(cuid())
+  tenantId      String
+  tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  receiptId     String
+  receipt       StockReceipt    @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  imei          String
+  unitCostCents Int
+  arrivedAt     DateTime
+  status        StockUnitStatus @default(IN_STOCK)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@unique([tenantId, imei])
+  @@index([tenantId, status])
+  @@index([productId])
+  @@index([receiptId])
+}
+
+/// Remaining quantity for an accessory, part or other item. Each receipt keeps its own unit cost.
+model StockLot {
+  id                String       @id @default(cuid())
+  tenantId          String
+  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  receiptId         String       @unique
+  receipt           StockReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  quantityReceived  Int
+  quantityRemaining Int
+  unitCostCents     Int
+  receivedAt        DateTime
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([tenantId, productId])
+  @@index([productId])
 }

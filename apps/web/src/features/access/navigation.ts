@@ -1,4 +1,9 @@
-export type SidebarDestination = 'panel' | 'access' | 'departments';
+export type SidebarDestination =
+  | 'panel'
+  | 'catalog'
+  | 'inventory'
+  | 'access'
+  | 'departments';
 
 export function sidebarDestinations(input: {
   permissions: readonly string[];
@@ -10,6 +15,14 @@ export function sidebarDestinations(input: {
 
   if (screens.has('dashboard.view')) {
     destinations.push('panel');
+  }
+
+  if (permissions.has('products.read') || permissions.has('products.manage')) {
+    destinations.push('catalog');
+  }
+
+  if (permissions.has('inventory.read') || permissions.has('inventory.manage')) {
+    destinations.push('inventory');
   }
 
   if (permissions.has('users.read')) {
@@ -41,6 +54,28 @@ export function canEditPermissions(permissions: readonly string[]): boolean {
 
 export function canReadDepartments(permissions: readonly string[]): boolean {
   return permissions.includes('teams.read');
+}
+
+export function canReadCatalog(permissions: readonly string[]): boolean {
+  return (
+    permissions.includes('products.read') ||
+    permissions.includes('products.manage')
+  );
+}
+
+export function canManageCatalog(permissions: readonly string[]): boolean {
+  return permissions.includes('products.manage');
+}
+
+export function canReadInventory(permissions: readonly string[]): boolean {
+  return (
+    permissions.includes('inventory.read') ||
+    permissions.includes('inventory.manage')
+  );
+}
+
+export function canManageInventory(permissions: readonly string[]): boolean {
+  return permissions.includes('inventory.manage');
 }
 
 export function canManageDepartments(permissions: readonly string[]): boolean {

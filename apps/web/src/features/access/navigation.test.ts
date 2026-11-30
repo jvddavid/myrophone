@@ -16,6 +16,18 @@ describe('sidebarDestinations', () => {
 
     expect(
       sidebarDestinations({
+        permissions: [
+          'users.read',
+          'teams.read',
+          'products.read',
+          'inventory.manage',
+        ],
+        teamPermissions: ['dashboard.view'],
+      }),
+    ).toEqual(['panel', 'catalog', 'inventory', 'access', 'departments']);
+
+    expect(
+      sidebarDestinations({
         permissions: ['users.read'],
         teamPermissions: [],
       }),
