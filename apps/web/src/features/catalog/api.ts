@@ -76,9 +76,60 @@ export interface StockBalanceItem {
   };
 }
 
-export interface InventorySnapshot {
-  phones: PhoneStockItem[];
-  balances: StockBalanceItem[];
+export interface ProductListPage {
+  items: CatalogProduct[];
+  page: number;
+  pageSize: number;
+  total: number;
+  type: ProductType | null;
+  platform: PhonePlatform | null;
+  brands: string[];
+  typeCounts: Record<ProductType, number>;
+  platformCounts: Record<PhonePlatform, number>;
+  platformMatches: Record<PhonePlatform, number>;
+}
+
+export interface PhoneInventoryPage {
+  kind: 'phones';
+  items: PhoneStockItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  brands: string[];
+  phonesTotal: number;
+  balancesTotal: number;
+}
+
+export interface BalanceInventoryPage {
+  kind: 'balances';
+  items: StockBalanceItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  brands: string[];
+  phonesTotal: number;
+  balancesTotal: number;
+}
+
+export type InventoryPage = PhoneInventoryPage | BalanceInventoryPage;
+
+export interface ProductListParams {
+  page?: number;
+  pageSize?: number;
+  type?: ProductType;
+  platform?: PhonePlatform | null;
+  q?: string;
+  brand?: string;
+  signal?: AbortSignal;
+}
+
+export interface InventoryListParams {
+  kind: 'phones' | 'balances';
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  brand?: string;
+  signal?: AbortSignal;
 }
 
 export interface PhoneReceiptBody {
@@ -255,15 +306,176 @@ export function catalogFailureText(error: unknown): string {
   return catalogErrorMessage(errorCode(error));
 }
 
-export async function listProductsRequest(): Promise<CatalogProduct[]> {
-  const { data, error } = await getApi().products.get();
+function readCountRecord<T extends string>(
+  value: unknown,
+  keys: readonly T[],
+): Record<T, number> | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const counts = {} as Record<T, number>;
+
+  for (const key of keys) {
+    const count = value[key];
+
+    if (typeof count !== 'number') {
+      return null;
+    }
+
+    counts[key] = count;
+  }
+
+  return counts;
+}
+
+function optionalType(value: unknown): ProductType | null | undefined {
+  if (value === null) {
+    return null;
+  }
+
+  return isProductType(value) ? value : undefined;
+}
+
+function optionalPlatform(value: unknown): PhonePlatform | null | undefined {
+  if (value === null) {
+    return null;
+  }
+
+  return isPlatform(value) ? value : undefined;
+}
+
+function pageQuery(input: {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  brand?: string;
+}): Record<string, string> {
+  const query: Record<string, string> = {
+    page: String(input.page ?? 1),
+    pageSize: String(input.pageSize ?? 20),
+  };
+  const q = input.q?.trim();
+  const brand = input.brand?.trim();
+
+  if (q) {
+    query.q = q;
+  }
+
+  if (brand) {
+    query.brand = brand;
+  }
+
+  return query;
+}
+
+function requestOptions(signal?: AbortSignal): { fetch?: { signal: AbortSignal } } {
+  if (!signal) {
+    return {};
+  }
+
+  return { fetch: { signal } };
+}
+
+function readProductPage(data: unknown): ProductListPage | null {
+  if (
+    !isRecord(data) ||
+    !Array.isArray(data.items) ||
+    !data.items.every(isProduct) ||
+    typeof data.page !== 'number' ||
+    typeof data.pageSize !== 'number' ||
+    typeof data.total !== 'number' ||
+    !Array.isArray(data.brands) ||
+    !data.brands.every((brand) => typeof brand === 'string')
+  ) {
+    return null;
+  }
+
+  const type = optionalType(data.type);
+  const platform = optionalPlatform(data.platform);
+  const typeCounts = readCountRecord(data.typeCounts, productTypes);
+  const platformCounts = readCountRecord(data.platformCounts, [
+    'ANDROID',
+    'IPHONE',
+  ] as const);
+  const platformMatches = readCountRecord(data.platformMatches, [
+    'ANDROID',
+    'IPHONE',
+  ] as const);
+
+  if (
+    type === undefined ||
+    platform === undefined ||
+    !typeCounts ||
+    !platformCounts ||
+    !platformMatches
+  ) {
+    return null;
+  }
+
+  return {
+    items: data.items,
+    page: data.page,
+    pageSize: data.pageSize,
+    total: data.total,
+    type,
+    platform,
+    brands: data.brands,
+    typeCounts,
+    platformCounts,
+    platformMatches,
+  };
+}
+
+export async function listProductPageRequest(
+  input: ProductListParams = {},
+): Promise<ProductListPage> {
+  const query = pageQuery(input);
+
+  if (input.type) {
+    query.type = input.type;
+  }
+
+  if (input.platform) {
+    query.platform = input.platform;
+  }
+
+  const { data, error } = await getApi().products.get({
+    query,
+    ...requestOptions(input.signal),
+  });
   throwResponseError(error);
 
-  if (!isRecord(data) || !Array.isArray(data.items) || !data.items.every(isProduct)) {
+  const page = readProductPage(data);
+
+  if (!page) {
     throw incompleteResponse();
   }
 
-  return data.items;
+  return page;
+}
+
+export async function listReceivableProductsRequest(
+  signal?: AbortSignal,
+): Promise<CatalogProduct[]> {
+  const pageSize = 50;
+  const first = await listProductPageRequest({ page: 1, pageSize, signal });
+
+  if (first.total <= pageSize) {
+    return first.items;
+  }
+
+  const pageCount = Math.ceil(first.total / pageSize);
+  const rest = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) =>
+      listProductPageRequest({ page: index + 2, pageSize, signal }),
+    ),
+  );
+
+  return rest.reduce(
+    (items, page) => items.concat(page.items),
+    [...first.items],
+  );
 }
 
 export async function createProductRequest(
@@ -293,22 +505,77 @@ export async function updateProductRequest(
   return data;
 }
 
-export async function listInventoryRequest(): Promise<InventorySnapshot> {
-  const { data, error } = await getApi().inventory.get();
+function readInventoryPage(data: unknown): InventoryPage | null {
+  if (
+    !isRecord(data) ||
+    (data.kind !== 'phones' && data.kind !== 'balances') ||
+    !Array.isArray(data.items) ||
+    typeof data.page !== 'number' ||
+    typeof data.pageSize !== 'number' ||
+    typeof data.total !== 'number' ||
+    typeof data.phonesTotal !== 'number' ||
+    typeof data.balancesTotal !== 'number' ||
+    !Array.isArray(data.brands) ||
+    !data.brands.every((brand) => typeof brand === 'string')
+  ) {
+    return null;
+  }
+
+  const meta = {
+    page: data.page,
+    pageSize: data.pageSize,
+    total: data.total,
+    brands: data.brands,
+    phonesTotal: data.phonesTotal,
+    balancesTotal: data.balancesTotal,
+  };
+
+  if (data.kind === 'phones') {
+    const items = data.items.flatMap((item) => {
+      const phone = readPhoneStock(item);
+
+      return phone ? [phone] : [];
+    });
+
+    if (items.length !== data.items.length) {
+      return null;
+    }
+
+    return { kind: 'phones', items, ...meta };
+  }
+
+  const items = data.items.flatMap((item) => {
+    const balance = readBalance(item);
+
+    return balance ? [balance] : [];
+  });
+
+  if (items.length !== data.items.length) {
+    return null;
+  }
+
+  return { kind: 'balances', items, ...meta };
+}
+
+export async function listInventoryPageRequest(
+  input: InventoryListParams,
+): Promise<InventoryPage> {
+  const { data, error } = await getApi().inventory.get({
+    query: {
+      ...pageQuery(input),
+      kind: input.kind,
+    },
+    ...requestOptions(input.signal),
+  });
   throwResponseError(error);
 
-  if (!isRecord(data) || !Array.isArray(data.phones) || !Array.isArray(data.balances)) {
+  const page = readInventoryPage(data);
+
+  if (!page || page.kind !== input.kind) {
     throw incompleteResponse();
   }
 
-  const phones = data.phones.map(readPhoneStock);
-  const balances = data.balances.map(readBalance);
-
-  if (phones.some((item) => item === null) || balances.some((item) => item === null)) {
-    throw incompleteResponse();
-  }
-
-  return { phones: phones.filter((item) => item !== null), balances: balances.filter((item) => item !== null) };
+  return page;
 }
 
 export async function createReceiptRequest(

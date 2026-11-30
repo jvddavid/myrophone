@@ -8,11 +8,10 @@ import {
   requireAuthContext,
   requireTenantContext,
 } from '../../auth/service';
+import { listProductPage, listStockPage } from '../listing';
 import {
   createProduct,
   getProduct,
-  listProducts,
-  listStock,
   receiveStock,
   updateProduct,
 } from '../service';
@@ -65,6 +64,24 @@ const updateProductBodySchema = t.Object({
 
 const productParamsSchema = t.Object({
   productId: t.String({ minLength: 1 }),
+});
+
+const listPageQuery = {
+  page: t.Optional(t.Numeric({ minimum: 1 })),
+  pageSize: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+  q: t.Optional(t.String({ maxLength: 200 })),
+  brand: t.Optional(t.String({ maxLength: 80 })),
+};
+
+const productListQuerySchema = t.Object({
+  ...listPageQuery,
+  type: t.Optional(productTypeSchema),
+  platform: t.Optional(t.Union([t.Literal('ANDROID'), t.Literal('IPHONE')])),
+});
+
+const inventoryListQuerySchema = t.Object({
+  ...listPageQuery,
+  kind: t.Optional(t.Union([t.Literal('phones'), t.Literal('balances')])),
 });
 
 const receiptBodySchema = t.Object({
@@ -126,18 +143,20 @@ function ensureAnyPermission(auth: AuthContext, keys: readonly string[]): void {
 }
 
 export const catalogRoutes = new Elysia()
-  .get('/products', async ({ request, status }) => {
-    try {
-      const auth = requireTenantContext(await requireAuthContext(request));
-      ensureAnyPermission(auth, catalogReadKeys);
+  .get(
+    '/products',
+    async ({ query, request, status }) => {
+      try {
+        const auth = requireTenantContext(await requireAuthContext(request));
+        ensureAnyPermission(auth, catalogReadKeys);
 
-      return {
-        items: await listProducts(auth.tenant.id),
-      };
-    } catch (error) {
-      return toErrorResponse(error, status);
-    }
-  })
+        return await listProductPage(auth.tenant.id, query);
+      } catch (error) {
+        return toErrorResponse(error, status);
+      }
+    },
+    { query: productListQuerySchema },
+  )
   .post(
     '/products',
     async ({ body, request, status }) => {
@@ -196,16 +215,26 @@ export const catalogRoutes = new Elysia()
     },
     { params: productParamsSchema, body: updateProductBodySchema },
   )
-  .get('/inventory', async ({ request, status }) => {
-    try {
-      const auth = requireTenantContext(await requireAuthContext(request));
-      ensureAnyPermission(auth, ['inventory.read', 'inventory.manage']);
+  .get(
+    '/inventory',
+    async ({ query, request, status }) => {
+      try {
+        const auth = requireTenantContext(await requireAuthContext(request));
+        ensureAnyPermission(auth, ['inventory.read', 'inventory.manage']);
 
-      return await listStock(auth.tenant.id);
-    } catch (error) {
-      return toErrorResponse(error, status);
-    }
-  })
+        return await listStockPage(auth.tenant.id, {
+          kind: query.kind,
+          page: query.page,
+          pageSize: query.pageSize,
+          q: query.q,
+          brand: query.brand,
+        });
+      } catch (error) {
+        return toErrorResponse(error, status);
+      }
+    },
+    { query: inventoryListQuerySchema },
+  )
   .post(
     '/inventory/receipts',
     async ({ body, request, status }) => {

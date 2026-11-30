@@ -1,5 +1,5 @@
 import { getRouteApi } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import {
   Card,
@@ -10,11 +10,6 @@ import {
 } from '@/components/ui/card';
 import { PermissionDenied } from '../access/permission-denied';
 import { canManageCatalog, canReadCatalog } from '../access/navigation';
-import {
-  catalogFailureText,
-  emptyProductList,
-  listProductsRequest,
-} from './api';
 import { CatalogBoard } from './catalog-board';
 import { ProductCreateDialog } from './product-form';
 
@@ -27,19 +22,13 @@ function productQueryKey(tenantId: string | null) {
 export function CatalogPage() {
   const { auth } = authenticatedRoute.useRouteContext();
   const tenantId = auth.tenant?.id ?? null;
-  const canList = tenantId !== null && canReadCatalog(auth.permissions);
   const canManage = canManageCatalog(auth.permissions);
   const queryClient = useQueryClient();
-  const productsQuery = useQuery({
-    queryKey: productQueryKey(tenantId),
-    queryFn: listProductsRequest,
-    enabled: canList,
-  });
   const onSaved = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: productQueryKey(tenantId) });
   }, [queryClient, tenantId]);
 
-  if (!canList) {
+  if (!tenantId || !canReadCatalog(auth.permissions)) {
     return (
       <PermissionDenied
         description="Você não pode ver o catálogo desta empresa."
@@ -65,13 +54,8 @@ export function CatalogPage() {
         <CatalogBoard
           key={tenantId}
           canManage={canManage}
-          failure={productsQuery.error}
-          failureText={
-            productsQuery.error ? catalogFailureText(productsQuery.error) : null
-          }
           onSaved={onSaved}
-          pending={productsQuery.isPending}
-          products={productsQuery.data ?? emptyProductList}
+          tenantId={tenantId}
         />
       </CardContent>
     </Card>

@@ -4,6 +4,10 @@ import { isImei } from '@myrophone/shared';
 import { asType, type PrismaDb } from '../src/modules/auth/db-types';
 import { hashPassword, verifyPassword } from '../src/modules/auth/password';
 import { ensureTenantRbac } from '../src/modules/auth/tenant-bootstrap';
+import {
+  demoPhoneShelf,
+  type DemoShelfReceipt,
+} from './demo-phone-shelf';
 
 export const demoTenantSlug = 'loja-demo-myrophone';
 export const demoTenantName = 'Loja Demo MyroPhone';
@@ -54,7 +58,7 @@ interface DemoLot {
   unitCostCents: number;
 }
 
-const demoProducts: DemoProduct[] = [
+const baseProducts: DemoProduct[] = [
   {
     key: 'a17-128',
     type: 'PHONE',
@@ -314,6 +318,13 @@ const demoLots: DemoLot[] = [
   },
 ];
 
+const demoProducts: DemoProduct[] = [
+  ...baseProducts,
+  ...demoPhoneShelf.products,
+];
+
+const demoShelfReceipts = demoPhoneShelf.receipts;
+
 export interface DemoStoreSeedResult {
   tenantId: string;
   tenantSlug: string;
@@ -417,6 +428,63 @@ function assertDemoData(): void {
     }
 
     lotCosts.add(stamp);
+  }
+
+  const reservedImeis = new Set<string>([
+    ...imeis,
+    ...legacyImeis,
+  ]);
+  const shelfCosts = new Map<string, Set<number>>();
+  let shelfUnits = 0;
+
+  for (const receipt of demoShelfReceipts) {
+    const product = productsByKey.get(receipt.productKey);
+
+    if (!product || product.type !== 'PHONE') {
+      throw new Error(`Unknown shelf phone: ${receipt.productKey}`);
+    }
+
+    if (receipt.imeis.length < 1) {
+      throw new Error(`Empty shelf receipt for ${receipt.productKey}`);
+    }
+
+    const costs = shelfCosts.get(receipt.productKey) ?? new Set<number>();
+
+    if (costs.has(receipt.unitCostCents)) {
+      throw new Error(`Duplicate shelf cost for ${receipt.productKey}`);
+    }
+
+    costs.add(receipt.unitCostCents);
+    shelfCosts.set(receipt.productKey, costs);
+
+    for (const imei of receipt.imeis) {
+      if (!isImei(imei) || reservedImeis.has(imei)) {
+        throw new Error(`Invalid or duplicate shelf IMEI: ${imei}`);
+      }
+
+      reservedImeis.add(imei);
+      shelfUnits += 1;
+    }
+  }
+
+  const activePhones = demoProducts.filter(
+    (product) => product.type === 'PHONE' && product.isActive,
+  );
+  const phoneBrands = new Set(activePhones.map((product) => product.brand));
+  const phoneModels = new Set(
+    activePhones.map((product) => `${product.brand}\u0000${product.name}`),
+  );
+  const unitsInStock =
+    demoUnits.filter((unit) => unit.status === 'IN_STOCK').length + shelfUnits;
+
+  if (phoneBrands.size !== 8 || phoneModels.size !== 24) {
+    throw new Error(
+      `Demo catalog should have 8 brands and 24 active models, found ${phoneBrands.size} brands and ${phoneModels.size} models.`,
+    );
+  }
+
+  if (unitsInStock !== 300) {
+    throw new Error(`Demo stock should have 300 phones, found ${unitsInStock}.`);
   }
 }
 
@@ -792,6 +860,167 @@ async function upsertLot(
   });
 }
 
+function chunkItems<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+
+  return chunks;
+}
+
+async function removeEmptyPhoneReceipt(
+  prisma: PrismaDb,
+  receiptId: string,
+): Promise<void> {
+  const remaining = asType<number>(
+    await prisma.stockUnit.count({
+      where: { receiptId },
+    }),
+  );
+
+  if (remaining > 0) {
+    return;
+  }
+
+  const lot = asType<{ id: string } | null>(
+    await prisma.stockLot.findUnique({
+      where: { receiptId },
+      select: { id: true },
+    }),
+  );
+
+  if (lot) {
+    return;
+  }
+
+  await prisma.stockReceipt.delete({ where: { id: receiptId } });
+}
+
+async function writePhoneReceipt(
+  prisma: PrismaDb,
+  tenantId: string,
+  productId: string,
+  receipt: DemoShelfReceipt,
+): Promise<void> {
+  const arrivedAt = new Date(receipt.receivedAt);
+  const imeis = [...receipt.imeis];
+  const existing = asType<Array<{ imei: string; receiptId: string }>>(
+    await prisma.stockUnit.findMany({
+      where: {
+        tenantId,
+        imei: { in: imeis },
+      },
+      select: { imei: true, receiptId: true },
+    }),
+  );
+  const found = new Set(existing.map((unit) => unit.imei));
+  const receiptIds = [...new Set(existing.map((unit) => unit.receiptId))];
+  let receiptId = receiptIds[0];
+
+  if (!receiptId) {
+    const created = asType<{ id: string }>(
+      await prisma.stockReceipt.create({
+        data: {
+          tenantId,
+          productId,
+          receivedAt: arrivedAt,
+        },
+        select: { id: true },
+      }),
+    );
+    receiptId = created.id;
+  } else {
+    await prisma.stockReceipt.update({
+      where: { id: receiptId },
+      data: {
+        productId,
+        receivedAt: arrivedAt,
+      },
+    });
+  }
+
+  await prisma.stockUnit.updateMany({
+    where: {
+      tenantId,
+      imei: { in: imeis },
+    },
+    data: {
+      productId,
+      receiptId,
+      unitCostCents: receipt.unitCostCents,
+      arrivedAt,
+      status: 'IN_STOCK',
+    },
+  });
+
+  const missing = imeis.filter((imei) => !found.has(imei));
+
+  if (missing.length > 0) {
+    await prisma.stockUnit.createMany({
+      data: missing.map((imei) => ({
+        tenantId,
+        productId,
+        receiptId,
+        imei,
+        unitCostCents: receipt.unitCostCents,
+        arrivedAt,
+        status: 'IN_STOCK',
+      })),
+    });
+  }
+
+  const stray = receiptIds.filter((id) => id !== receiptId);
+
+  if (stray.length === 0) {
+    return;
+  }
+
+  await Promise.all(
+    stray.map((id) => removeEmptyPhoneReceipt(prisma, id)),
+  );
+}
+
+async function upsertPhoneReceipt(
+  prisma: PrismaDb,
+  tenantId: string,
+  productId: string,
+  receipt: DemoShelfReceipt,
+): Promise<void> {
+  await prisma.$transaction((transaction) =>
+    writePhoneReceipt(transaction, tenantId, productId, receipt),
+  );
+}
+
+async function seedPhoneReceipts(
+  prisma: PrismaDb,
+  tenantId: string,
+  productIds: ReadonlyMap<string, string>,
+): Promise<void> {
+  const chunks = chunkItems(demoShelfReceipts, 8);
+
+  await chunks.reduce<Promise<void>>(
+    (previous, chunk) =>
+      previous.then(() =>
+        Promise.all(
+          chunk.map((receipt) => {
+            const productId = productIds.get(receipt.productKey);
+
+            if (!productId) {
+              return Promise.reject(
+                new Error(`Missing product ${receipt.productKey}`),
+              );
+            }
+
+            return upsertPhoneReceipt(prisma, tenantId, productId, receipt);
+          }),
+        ).then(() => undefined),
+      ),
+    Promise.resolve(),
+  );
+}
+
 async function countDemoStore(
   prisma: PrismaDb,
   tenantId: string,
@@ -948,6 +1177,7 @@ export async function seedDemoStore(
       await upsertLot(prisma, tenant.id, productId, lot);
     }),
   ]);
+  await seedPhoneReceipts(prisma, tenant.id, productIds);
 
   const counts = await countDemoStore(prisma, tenant.id);
 

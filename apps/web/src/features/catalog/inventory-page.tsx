@@ -12,36 +12,16 @@ import { PermissionDenied } from '../access/permission-denied';
 import { canManageInventory, canReadInventory } from '../access/navigation';
 import {
   type CatalogProduct,
-  catalogFailureText,
   emptyProductList,
-  listInventoryRequest,
-  listProductsRequest,
+  listReceivableProductsRequest,
 } from './api';
 import { InventoryBoard } from './inventory-board';
 import { ReceiptDialog } from './receipt-dialog';
 
 const authenticatedRoute = getRouteApi('/_authenticated');
 
-function inventoryQueryKey(tenantId: string | null) {
-  return ['inventory', tenantId] as const;
-}
-
 function productQueryKey(tenantId: string | null) {
-  return ['products', tenantId] as const;
-}
-
-function inventoryViewState(input: {
-  canReceive: boolean;
-  inventoryPending: boolean;
-  productsPending: boolean;
-  inventoryError: unknown;
-  productsError: unknown;
-}): { pending: boolean; failure: unknown } {
-  return {
-    pending:
-      input.inventoryPending || (input.canReceive && input.productsPending),
-    failure: input.inventoryError ?? input.productsError,
-  };
+  return ['products', tenantId, 'receive'] as const;
 }
 
 function InventoryHeader({
@@ -73,26 +53,21 @@ function InventoryHeader({
 export function InventoryPage() {
   const { auth } = authenticatedRoute.useRouteContext();
   const tenantId = auth.tenant?.id ?? null;
-  const canList = tenantId !== null && canReadInventory(auth.permissions);
   const canReceive = canManageInventory(auth.permissions);
+  const canList = tenantId !== null && canReadInventory(auth.permissions);
   const queryClient = useQueryClient();
-  const inventoryQuery = useQuery({
-    queryKey: inventoryQueryKey(tenantId),
-    queryFn: listInventoryRequest,
-    enabled: canList,
-  });
   const productsQuery = useQuery({
     queryKey: productQueryKey(tenantId),
-    queryFn: listProductsRequest,
+    queryFn: ({ signal }) => listReceivableProductsRequest(signal),
     enabled: canList && canReceive,
   });
   const onSaved = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: inventoryQueryKey(tenantId),
+      queryKey: ['inventory', tenantId],
     });
   }, [queryClient, tenantId]);
 
-  if (!canList) {
+  if (!tenantId || !canReadInventory(auth.permissions)) {
     return (
       <PermissionDenied
         description="Você não pode ver o estoque desta empresa."
@@ -101,30 +76,15 @@ export function InventoryPage() {
     );
   }
 
-  const view = inventoryViewState({
-    canReceive,
-    inventoryPending: inventoryQuery.isPending,
-    productsPending: productsQuery.isPending,
-    inventoryError: inventoryQuery.error,
-    productsError: productsQuery.error,
-  });
-  const failure = view.failure;
-
   return (
     <Card className="min-w-0">
       <InventoryHeader
-        canReceive={canReceive}
+        canReceive={canReceive && productsQuery.isSuccess}
         onSaved={onSaved}
         products={productsQuery.data ?? emptyProductList}
       />
       <CardContent className="min-w-0">
-        <InventoryBoard
-          key={tenantId}
-          failure={failure}
-          failureText={failure ? catalogFailureText(failure) : null}
-          pending={view.pending}
-          snapshot={inventoryQuery.data}
-        />
+        <InventoryBoard key={tenantId} tenantId={tenantId} />
       </CardContent>
     </Card>
   );

@@ -100,30 +100,6 @@ export interface StockBalanceView {
   };
 }
 
-interface PhoneStockRow {
-  id: string;
-  imei: string;
-  unitCostCents: number;
-  arrivedAt: Date;
-  status: 'IN_STOCK' | 'SOLD';
-  product: PhoneStockView['product'];
-}
-
-interface StockBalanceRow {
-  id: string;
-  quantityReceived: number;
-  quantityRemaining: number;
-  unitCostCents: number;
-  receivedAt: Date;
-  product: StockBalanceView['product'];
-}
-
-const productOrder = [
-  { brand: 'asc' as const },
-  { name: 'asc' as const },
-  { configuration: 'asc' as const },
-];
-
 function toProduct(row: ProductRow): ProductView {
   return {
     id: row.id,
@@ -164,18 +140,6 @@ async function findProduct(
   }
 
   return row;
-}
-
-export async function listProducts(tenantId: string): Promise<ProductView[]> {
-  const prisma = await getPrisma();
-  const rows = asType<ProductRow[]>(
-    await prisma.product.findMany({
-      where: { tenantId },
-      orderBy: productOrder,
-    }),
-  );
-
-  return rows.map(toProduct);
 }
 
 export async function getProduct(
@@ -510,78 +474,4 @@ export async function receiveStock(
 
     throw error;
   }
-}
-
-export async function listStock(tenantId: string): Promise<{
-  phones: PhoneStockView[];
-  balances: StockBalanceView[];
-}> {
-  const prisma = await getPrisma();
-  const [phoneRows, balanceRows] = await Promise.all([
-    prisma.stockUnit.findMany({
-      where: { tenantId, status: 'IN_STOCK' },
-      orderBy: [{ arrivedAt: 'desc' }, { imei: 'asc' }],
-      select: {
-        id: true,
-        imei: true,
-        unitCostCents: true,
-        arrivedAt: true,
-        status: true,
-        product: {
-          select: {
-            id: true,
-            brand: true,
-            name: true,
-            configuration: true,
-            platform: true,
-            salePriceCents: true,
-          },
-        },
-      },
-    }),
-    prisma.stockLot.findMany({
-      where: {
-        tenantId,
-        quantityRemaining: { gt: 0 },
-        product: { type: { not: 'SUBSCRIPTION' } },
-      },
-      orderBy: [{ receivedAt: 'desc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        quantityReceived: true,
-        quantityRemaining: true,
-        unitCostCents: true,
-        receivedAt: true,
-        product: {
-          select: {
-            id: true,
-            type: true,
-            brand: true,
-            name: true,
-            configuration: true,
-            salePriceCents: true,
-          },
-        },
-      },
-    }),
-  ]);
-
-  return {
-    phones: asType<PhoneStockRow[]>(phoneRows).map((row) => ({
-      id: row.id,
-      imei: row.imei,
-      unitCostCents: row.unitCostCents,
-      arrivedAt: row.arrivedAt.toISOString(),
-      status: row.status,
-      product: row.product,
-    })),
-    balances: asType<StockBalanceRow[]>(balanceRows).map((row) => ({
-      id: row.id,
-      quantityReceived: row.quantityReceived,
-      quantityRemaining: row.quantityRemaining,
-      unitCostCents: row.unitCostCents,
-      receivedAt: row.receivedAt.toISOString(),
-      product: row.product,
-    })),
-  };
 }

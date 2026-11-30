@@ -136,7 +136,11 @@ describe('catalog and inventory', () => {
       },
       shop.accessToken,
     );
-    const stock = await getAuth('/inventory', shop.accessToken);
+    const phones = await getAuth('/inventory?kind=phones', shop.accessToken);
+    const balances = await getAuth(
+      '/inventory?kind=balances',
+      shop.accessToken,
+    );
     const leakedReceipt = await postAuth(
       '/inventory/receipts',
       {
@@ -150,7 +154,14 @@ describe('catalog and inventory', () => {
       `/products/${phoneId}`,
       other.accessToken,
     );
-    const otherStock = await getAuth('/inventory', other.accessToken);
+    const otherPhones = await getAuth(
+      '/inventory?kind=phones',
+      other.accessToken,
+    );
+    const otherBalances = await getAuth(
+      '/inventory?kind=balances',
+      other.accessToken,
+    );
     const otherCatalog = await getAuth('/products', other.accessToken);
     const deactivated = await patchAuth(
       `/products/${phoneId}`,
@@ -177,8 +188,13 @@ describe('catalog and inventory', () => {
       quantity: 4,
       unitCostCents: 1_200,
     });
-    expect(stock.status).toBe(200);
-    expect(stock.body.phones).toEqual(
+    expect(phones.status).toBe(200);
+    expect(phones.body.page).toBe(1);
+    expect(phones.body.pageSize).toBe(20);
+    expect(phones.body.total).toBe(2);
+    expect(phones.body.phonesTotal).toBe(2);
+    expect(phones.body.balancesTotal).toBe(1);
+    expect(phones.body.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           imei: '356938035643809',
@@ -196,7 +212,8 @@ describe('catalog and inventory', () => {
         }),
       ]),
     );
-    expect(stock.body.balances).toEqual([
+    expect(balances.status).toBe(200);
+    expect(balances.body.items).toEqual([
       expect.objectContaining({
         quantityReceived: 4,
         quantityRemaining: 4,
@@ -207,11 +224,18 @@ describe('catalog and inventory', () => {
         }),
       }),
     ]);
+    expect(JSON.stringify(phones.body.items)).not.toContain(
+      'quantityRemaining',
+    );
+    expect(JSON.stringify(balances.body.items)).not.toContain(
+      '356938035643809',
+    );
     expect(leakedReceipt.status).toBe(404);
     expect(leakedReceipt.body.error).toBe('PRODUCT_NOT_FOUND');
     expect(leakedProduct.status).toBe(404);
-    expect(otherStock.body).toMatchObject({ phones: [], balances: [] });
-    expect(otherCatalog.body).toMatchObject({ items: [] });
+    expect(otherPhones.body).toMatchObject({ items: [], total: 0 });
+    expect(otherBalances.body).toMatchObject({ items: [], total: 0 });
+    expect(otherCatalog.body).toMatchObject({ items: [], total: 0 });
     expect(deactivated.status).toBe(200);
     expect(deactivated.body).toMatchObject({ id: phoneId, isActive: false });
     expect(blocked.status).toBe(422);
@@ -237,7 +261,8 @@ describe('catalog and inventory', () => {
           type: 'SUBSCRIPTION',
           brand: 'MyroPhone',
           name: `Plano ${billingInterval}`,
-          configuration: billingInterval === 'MONTHLY' ? '' : 'Cobertura de teste',
+          configuration:
+            billingInterval === 'MONTHLY' ? '' : 'Cobertura de teste',
           salePriceCents,
           billingInterval,
         },
@@ -316,7 +341,11 @@ describe('catalog and inventory', () => {
       },
       other.accessToken,
     );
-    const stock = await getAuth('/inventory', shop.accessToken);
+    const phones = await getAuth('/inventory?kind=phones', shop.accessToken);
+    const balances = await getAuth(
+      '/inventory?kind=balances',
+      shop.accessToken,
+    );
     const otherCatalog = await getAuth('/products', other.accessToken);
 
     expect(missingInterval.status).toBe(422);
@@ -330,8 +359,272 @@ describe('catalog and inventory', () => {
     expect(leaked.status).toBe(404);
     expect(leaked.body.error).toBe('PRODUCT_NOT_FOUND');
     expect(leakedReceipt.status).toBe(404);
-    expect(stock.body).toMatchObject({ phones: [], balances: [] });
-    expect(otherCatalog.body).toMatchObject({ items: [] });
+    expect(phones.body).toMatchObject({
+      kind: 'phones',
+      items: [],
+      total: 0,
+      phonesTotal: 0,
+      balancesTotal: 0,
+    });
+    expect(balances.body).toMatchObject({
+      kind: 'balances',
+      items: [],
+      total: 0,
+    });
+    expect(otherCatalog.body).toMatchObject({ items: [], total: 0 });
+    expect(shop.tenantId).not.toBe(other.tenantId);
+  });
+});
+
+function itemIds(body: Record<string, unknown>): string[] {
+  if (!Array.isArray(body.items)) {
+    return [];
+  }
+
+  return body.items.flatMap((item) => {
+    if (!item || typeof item !== 'object' || !('id' in item)) {
+      return [];
+    }
+
+    return typeof item.id === 'string' ? [item.id] : [];
+  });
+}
+
+function itemNames(body: Record<string, unknown>): string[] {
+  if (!Array.isArray(body.items)) {
+    return [];
+  }
+
+  return body.items.flatMap((item) => {
+    if (!item || typeof item !== 'object' || !('name' in item)) {
+      return [];
+    }
+
+    return typeof item.name === 'string' ? [item.name] : [];
+  });
+}
+
+describe('catalog and inventory pagination', () => {
+  it('pages models without repeating them, and keeps other companies out', async () => {
+    const shop = await registerOwner('catalog-page');
+    const other = await registerOwner('catalog-page-b');
+    const variations = [
+      ['Alpha', '128 GB, preto'],
+      ['Alpha', '256 GB, preto'],
+      ['Beta', '64 GB, azul'],
+    ] as const;
+
+    for (const [name, configuration] of variations) {
+      const created = await postAuth(
+        '/products',
+        {
+          type: 'PHONE',
+          platform: 'ANDROID',
+          brand: 'Motorola',
+          name,
+          configuration,
+          salePriceCents: 100_000,
+        },
+        shop.accessToken,
+      );
+      expect(created.status).toBe(201);
+    }
+
+    const pageOne = await getAuth(
+      '/products?type=PHONE&platform=ANDROID&page=1&pageSize=1',
+      shop.accessToken,
+    );
+    const pageTwo = await getAuth(
+      '/products?type=PHONE&platform=ANDROID&page=2&pageSize=1',
+      shop.accessToken,
+    );
+    const byStorage = await getAuth(
+      '/products?type=PHONE&platform=ANDROID&q=256',
+      shop.accessToken,
+    );
+    const byBrand = await getAuth(
+      '/products?type=PHONE&platform=ANDROID&brand=Samsung',
+      shop.accessToken,
+    );
+    const defaults = await getAuth(
+      '/products?type=PHONE&platform=ANDROID',
+      shop.accessToken,
+    );
+    const leaked = await getAuth(
+      '/products?type=PHONE&platform=ANDROID&q=Alpha',
+      other.accessToken,
+    );
+    const tooBig = await getAuth('/products?pageSize=51', shop.accessToken);
+    const pageOneIds = itemIds(pageOne.body);
+    const pageTwoIds = itemIds(pageTwo.body);
+
+    expect(pageOne.status).toBe(200);
+    expect(pageOne.body).toMatchObject({ page: 1, pageSize: 1, total: 2 });
+    expect(pageOneIds).toHaveLength(2);
+    expect(itemNames(pageOne.body)).toEqual(['Alpha', 'Alpha']);
+    expect(pageTwo.body).toMatchObject({ page: 2, pageSize: 1, total: 2 });
+    expect(itemNames(pageTwo.body)).toEqual(['Beta']);
+    expect(pageTwoIds.some((id) => pageOneIds.includes(id))).toBe(false);
+    expect(byStorage.body.total).toBe(1);
+    expect(itemNames(byStorage.body).sort()).toEqual(['Alpha', 'Alpha']);
+    expect(byBrand.body).toMatchObject({ total: 0, items: [] });
+    expect(defaults.body).toMatchObject({ page: 1, pageSize: 9, total: 2 });
+    expect(leaked.body).toMatchObject({ items: [], total: 0 });
+    expect(tooBig.status).toBe(422);
+    expect(shop.tenantId).not.toBe(other.tenantId);
+  });
+
+  it('pages phones in the database and does not return the other stock tab', async () => {
+    const shop = await registerOwner('stock-page');
+    const other = await registerOwner('stock-page-b');
+    const motorola = await postAuth(
+      '/products',
+      {
+        type: 'PHONE',
+        platform: 'ANDROID',
+        brand: 'Motorola',
+        name: 'Moto One',
+        configuration: '128 GB',
+        salePriceCents: 100_000,
+      },
+      shop.accessToken,
+    );
+    const samsung = await postAuth(
+      '/products',
+      {
+        type: 'PHONE',
+        platform: 'ANDROID',
+        brand: 'Samsung',
+        name: 'Galaxy Test',
+        configuration: '128 GB',
+        salePriceCents: 120_000,
+      },
+      shop.accessToken,
+    );
+    const accessory = await postAuth(
+      '/products',
+      {
+        type: 'ACCESSORY',
+        brand: 'Genérica',
+        name: 'Capinha',
+        configuration: 'silicone',
+        salePriceCents: 2_000,
+      },
+      shop.accessToken,
+    );
+
+    expect(motorola.status).toBe(201);
+    expect(samsung.status).toBe(201);
+    expect(accessory.status).toBe(201);
+
+    const oldest = '990000000000010';
+    const middle = '990000000000051';
+    const newest = '990000000000069';
+    const firstReceipt = await postAuth(
+      '/inventory/receipts',
+      {
+        productId: motorola.body.id,
+        receivedAt: '2026-10-01',
+        units: [{ imei: oldest, unitCostCents: 50_000 }],
+      },
+      shop.accessToken,
+    );
+    const secondReceipt = await postAuth(
+      '/inventory/receipts',
+      {
+        productId: motorola.body.id,
+        receivedAt: '2026-10-15',
+        units: [{ imei: middle, unitCostCents: 55_000 }],
+      },
+      shop.accessToken,
+    );
+    const thirdReceipt = await postAuth(
+      '/inventory/receipts',
+      {
+        productId: samsung.body.id,
+        receivedAt: '2026-11-20',
+        units: [{ imei: newest, unitCostCents: 70_000 }],
+      },
+      shop.accessToken,
+    );
+    const lot = await postAuth(
+      '/inventory/receipts',
+      {
+        productId: accessory.body.id,
+        receivedAt: '2026-11-20',
+        quantity: 3,
+        unitCostCents: 500,
+      },
+      shop.accessToken,
+    );
+
+    expect(firstReceipt.status).toBe(201);
+    expect(secondReceipt.status).toBe(201);
+    expect(thirdReceipt.status).toBe(201);
+    expect(lot.status).toBe(201);
+
+    const pageOne = await getAuth(
+      '/inventory?kind=phones&page=1&pageSize=1',
+      shop.accessToken,
+    );
+    const pageTwo = await getAuth(
+      '/inventory?kind=phones&page=2&pageSize=1',
+      shop.accessToken,
+    );
+    const byImei = await getAuth(
+      `/inventory?kind=phones&q=${oldest}`,
+      shop.accessToken,
+    );
+    const byBrand = await getAuth(
+      '/inventory?kind=phones&brand=Samsung',
+      shop.accessToken,
+    );
+    const balances = await getAuth(
+      '/inventory?kind=balances&page=1&pageSize=20',
+      shop.accessToken,
+    );
+    const leaked = await getAuth(
+      `/inventory?kind=phones&q=${newest}`,
+      other.accessToken,
+    );
+    const tooBig = await getAuth('/inventory?pageSize=80', shop.accessToken);
+    const pageOneIds = itemIds(pageOne.body);
+    const pageTwoIds = itemIds(pageTwo.body);
+
+    expect(pageOne.body).toMatchObject({
+      kind: 'phones',
+      page: 1,
+      pageSize: 1,
+      total: 3,
+      phonesTotal: 3,
+    });
+    expect(pageOne.body.items).toEqual([
+      expect.objectContaining({ imei: newest }),
+    ]);
+    expect(pageTwo.body).toMatchObject({ page: 2, total: 3 });
+    expect(pageTwo.body.items).toEqual([
+      expect.objectContaining({ imei: middle }),
+    ]);
+    expect(pageOneIds).toHaveLength(1);
+    expect(pageTwoIds).toHaveLength(1);
+    expect(pageOneIds[0]).not.toBe(pageTwoIds[0]);
+    expect(byImei.body).toMatchObject({ total: 1, phonesTotal: 3 });
+    expect(byImei.body.items).toEqual([
+      expect.objectContaining({ imei: oldest }),
+    ]);
+    expect(byBrand.body.total).toBe(1);
+    expect(balances.body).toMatchObject({
+      kind: 'balances',
+      total: 1,
+      phonesTotal: 3,
+      balancesTotal: 1,
+    });
+    expect(JSON.stringify(pageOne.body.items)).not.toContain(
+      'quantityRemaining',
+    );
+    expect(JSON.stringify(balances.body.items)).not.toContain(newest);
+    expect(leaked.body).toMatchObject({ items: [], total: 0, phonesTotal: 0 });
+    expect(tooBig.status).toBe(422);
     expect(shop.tenantId).not.toBe(other.tenantId);
   });
 });
